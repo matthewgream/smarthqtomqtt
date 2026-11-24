@@ -1,0 +1,2 @@
+gehomesdk==2026.8.0
+aiomqtt==2.5.1

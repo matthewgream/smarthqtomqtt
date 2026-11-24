@@ -1,0 +1,16 @@
+[Unit]
+Description=smarthqtomqtt - SmartHQ appliances (Fisher & Paykel DishDrawers) to MQTT
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/smarthqtomqtt
+ExecStart=/opt/smarthqtomqtt/.venv/bin/python -u /opt/smarthqtomqtt/smarthqtomqtt.py --config /etc/default/smarthqtomqtt
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

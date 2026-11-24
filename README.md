@@ -1,0 +1,104 @@
+# smarthqtomqtt
+
+SmartHQ appliances to MQTT and back, from SmartHQ's cloud (GE Appliances', Fisher & Paykel's and Haier's): each appliance's
+state, retained, so a subscription gets them all at once and then their changes; each change as it happens; and requests to
+start, pause and cancel a drawer's cycle. Written for two Fisher & Paykel DishDrawers (DDS192EU, double: a lower and an upper
+drawer each); it handles SmartHQ's dishwashers.
+
+One of a small family of single-purpose *tomqtt bridges (lgthinqtomqtt, yaletomqtt, plejdtomqtt, ...) that share a config
+convention.
+
+## How it works
+
+The appliances come from SmartHQ through [gehomesdk](https://github.com/simbaja/gehome), the library the
+[ha_gehome](https://github.com/simbaja/ha_gehome) Home Assistant integration is built on. It talks SmartHQ's own API, the one
+the app uses: GE's public developer API (and GE's official integration, and the Node libraries on it) doesn't carry Fisher &
+Paykel appliances yet. A websocket keeps each appliance's values live: every change is pushed, nothing is polled.
+
+It logs in once (`make login`: the account's email and password, asked for and never stored, and the code SmartHQ emails if it
+asks for one); the refresh token it gets is kept in the state directory, root only, and replaced when SmartHQ rotates it.
+
+**Remote start** is the drawer's own: its remote button, pressed with the drawer closed, enables it (`"remote":true`) for the
+program chosen on the drawer; opening the drawer cancels it. A start is refused here unless the drawer has it enabled.
+
+Not affiliated with GE Appliances, Fisher & Paykel or Haier.
+
+## MQTT
+
+| topic | retained | |
+|---|---|---|
+| `smarthq/devices/<name>` | yes | the appliance — see below |
+| `smarthq/events` | no | each change, and each request's outcome — see below |
+| `smarthq/status` | yes | `online` (connected to SmartHQ) or `offline` |
+| `smarthq/request` | — | see below |
+
+`<name>` is the name configured for the appliance's serial number (`name.<SERIAL>=`), else the serial.
+
+```
+{"serial":"ABC123456","name":"dishdrawer-1","model":"DDS192EU","brand":"fisher_paykel","type":"dual_dish_washer",
+ "available":true,"error":{"active":false,"id":0},"cycles":256,
+ "drawers":{"lower":{"cycle":"na","door":"open","remaining":24,"program":"rinse","remote":false,
+                     "reminders":{"rinse_aid":true,"clean_filter":false,"sanitized":false}},
+            "upper":{...}},
+ "values":{...every value as SmartHQ reports it...},"ts":…}
+```
+
+`cycle`: `na` (none), `pre_wash`, `sensing`, `main_wash`, `drying`, `sanitizing`, `rinsing`, `pause`. `remaining` is minutes.
+`program` is the one chosen on the drawer (`auto`, `eco`, `rinse`, `intense`, `delicate`, ...). `cycles` is the count completed.
+
+Events:
+
+```
+{"type":"door","device":"dishdrawer-1","drawer":"lower","door":"closed","was":"open","ts":…}
+{"type":"cycle","device":"dishdrawer-1","drawer":"lower","cycle":"main_wash","was":"pre_wash","ts":…}
+{"type":"remote","device":"dishdrawer-1","drawer":"lower","remote":true,"was":false,"ts":…}
+{"type":"reminder","device":"dishdrawer-1","drawer":"lower","reminders":{...},"was":{...},"ts":…}
+{"type":"error","device":"dishdrawer-1","error":{"active":true,"id":…},"was":{...},"ts":…}
+{"type":"available","device":"dishdrawer-1","available":false,"was":true,"ts":…}
+{"type":"request","ok":true,"device":"dishdrawer-1","drawer":"lower","action":"start","ts":…}
+{"type":"request","ok":false,"error":"…","request":{…},"ts":…}                       a request refused
+```
+
+Requests — the appliance by name or serial:
+
+```
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"start"}'
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"pause"}'
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"cancel"}'
+```
+
+The result shows on `smarthq/devices/…` and `smarthq/events`.
+
+## Build and install
+
+Python 3.10 or newer, and python3-venv; the dependencies (`requirements.txt`) go in `.venv`.
+
+    make                    # the venv
+    make login              # once: the SmartHQ login, its token kept in the state directory
+    make test               # run against the local .cfg, with debug
+    make lint
+
+**Host-specific config convention:** the Makefile installs `smarthqtomqtt.<hostname>.cfg` if it exists, otherwise the generic
+`smarthqtomqtt.cfg`. The config holds no secrets: the token is in the state directory.
+
+    make install            # config  -> /etc/default/smarthqtomqtt
+                            # unit    -> smarthqtomqtt.service (enabled, restarted), running from this directory
+    make restart
+
+## Configuration
+
+A `key=value` config file (`--config <file>`, default `smarthqtomqtt.cfg`); each key is also a `--key value` flag.
+
+| key | default | |
+|---|---|---|
+| `mqtt-server` | `mqtt://localhost` | broker URL |
+| `mqtt-client` | `smarthqtomqtt` | client id (prefix) |
+| `mqtt-topic` | `smarthq` | the topics' prefix |
+| `region` | `EU` | the SmartHQ account's region (`EU`, `US`) |
+| `state-dir` | `/var/lib/smarthqtomqtt` | the token (root only) |
+| `name.<SERIAL>` | the serial | an appliance's topic name |
+| `debug` | `false` | log every event, and the SDK's own debug |
+
+## License
+
+CC BY-NC-SA 4.0 — see [LICENSE](LICENSE).
