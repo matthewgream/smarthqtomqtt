@@ -2,8 +2,8 @@
 
 SmartHQ appliances to MQTT and back, from SmartHQ's cloud (GE Appliances', Fisher & Paykel's and Haier's): each appliance's
 state, retained, so a subscription gets them all at once and then their changes; each change as it happens; and requests to
-start, pause and cancel a drawer's cycle. Written for two Fisher & Paykel DishDrawers (DDS192EU, double: a lower and an upper
-drawer each); it handles SmartHQ's dishwashers.
+start, pause and cancel a drawer's cycle. Written for two Fisher & Paykel DishDrawers (DDS192EU, single drawers); it handles
+SmartHQ's dishwashers, DishDrawers single or double.
 
 One of a small family of single-purpose *tomqtt bridges (lgthinqtomqtt, yaletomqtt, plejdtomqtt, ...) that share a config
 convention.
@@ -34,37 +34,39 @@ Not affiliated with GE Appliances, Fisher & Paykel or Haier.
 
 `<name>` is the name configured for the appliance's serial number (`name.<SERIAL>=`), else the serial.
 
+SmartHQ calls every DishDrawer a double, and reports an upper drawer's values for a single one too: a single drawer is
+configured as one (`drawers.<SERIAL>=1`), and then it's `"drawers":{"drawer":{…}}`, and its requests need no `drawer`.
+
 ```
 {"serial":"ABC123456","name":"dishdrawer-1","model":"DDS192EU","brand":"fisher_paykel","type":"dual_dish_washer",
  "available":true,"error":{"active":false,"id":0},"cycles":256,
- "drawers":{"lower":{"cycle":"na","door":"open","remaining":24,"program":"rinse","remote":false,
-                     "reminders":{"rinse_aid":true,"clean_filter":false,"sanitized":false}},
-            "upper":{...}},
+ "drawers":{"drawer":{"cycle":"na","door":"open","remaining":24,"program":"rinse","remote":false,
+                      "reminders":{"rinse_aid":true,"clean_filter":false,"sanitized":false}}},
  "values":{...every value as SmartHQ reports it...},"ts":…}
 ```
 
 `cycle`: `na` (none), `pre_wash`, `sensing`, `main_wash`, `drying`, `sanitizing`, `rinsing`, `pause`. `remaining` is minutes.
 `program` is the one chosen on the drawer (`auto`, `eco`, `rinse`, `intense`, `delicate`, ...). `cycles` is the count completed.
 
-Events:
+Events — with `"drawer"` (`lower`, `upper`) for a double's:
 
 ```
-{"type":"door","device":"dishdrawer-1","drawer":"lower","door":"closed","was":"open","ts":…}
-{"type":"cycle","device":"dishdrawer-1","drawer":"lower","cycle":"main_wash","was":"pre_wash","ts":…}
-{"type":"remote","device":"dishdrawer-1","drawer":"lower","remote":true,"was":false,"ts":…}
-{"type":"reminder","device":"dishdrawer-1","drawer":"lower","reminders":{...},"was":{...},"ts":…}
+{"type":"door","device":"dishdrawer-1","door":"closed","was":"open","ts":…}
+{"type":"cycle","device":"dishdrawer-1","cycle":"main_wash","was":"pre_wash","ts":…}
+{"type":"remote","device":"dishdrawer-1","remote":true,"was":false,"ts":…}
+{"type":"reminder","device":"dishdrawer-1","reminders":{...},"was":{...},"ts":…}
 {"type":"error","device":"dishdrawer-1","error":{"active":true,"id":…},"was":{...},"ts":…}
 {"type":"available","device":"dishdrawer-1","available":false,"was":true,"ts":…}
-{"type":"request","ok":true,"device":"dishdrawer-1","drawer":"lower","action":"start","ts":…}
+{"type":"request","ok":true,"device":"dishdrawer-1","action":"start","ts":…}
 {"type":"request","ok":false,"error":"…","request":{…},"ts":…}                       a request refused
 ```
 
-Requests — the appliance by name or serial:
+Requests — the appliance by name or serial, and `drawer` (`lower`, `upper`) for a double:
 
 ```
-mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"start"}'
-mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"pause"}'
-mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","drawer":"lower","action":"cancel"}'
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","action":"start"}'
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-1","action":"pause"}'
+mosquitto_pub -t smarthq/request -m '{"device":"dishdrawer-2","drawer":"upper","action":"cancel"}'      a double
 ```
 
 The result shows on `smarthq/devices/…` and `smarthq/events`.
@@ -97,6 +99,7 @@ A `key=value` config file (`--config <file>`, default `smarthqtomqtt.cfg`); each
 | `region` | `EU` | the SmartHQ account's region (`EU`, `US`) |
 | `state-dir` | `/var/lib/smarthqtomqtt` | the token (root only) |
 | `name.<SERIAL>` | the serial | an appliance's topic name |
+| `drawers.<SERIAL>` | `2` | `1`: a single drawer |
 | `debug` | `false` | log every event, and the SDK's own debug |
 
 ## License

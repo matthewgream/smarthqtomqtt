@@ -10,18 +10,20 @@
 #
 #   <topic>/devices/<name>   retained, each appliance: {"serial","name","model","brand","type","available","error",
 #                            "drawers":{"lower":{"cycle","door","remaining","program","remote","reminders"},"upper":{...}},
-#                            "cycles","values":{...},"ts"}  (<name>: the configured name for its serial, else the serial)
+#                            "cycles","values":{...},"ts"}  (<name>: the configured name for its serial, else the serial;
+#                            a single drawer - drawers.<SERIAL>=1 - is "drawers":{"drawer":{...}})
 #   <topic>/events           {"type":"door|cycle|remote|reminder|error|available","device","drawer",...,"was"} as they happen;
 #                            {"type":"request","ok",...} each request's outcome
 #   <topic>/status           retained: online (connected to SmartHQ) / offline
-#   <topic>/request          {"device":<name|serial>,"drawer":"lower|upper","action":"start|pause|cancel"}
+#   <topic>/request          {"device":<name|serial>,"drawer":"lower|upper","action":"start|pause|cancel"} ("drawer" only for a double)
 #
 # Remote start is the drawer's own: its remote button, pressed with the drawer closed, enables it ("remote":true) for the
 # program chosen on it; opening the drawer cancels that. A start is refused here unless the drawer has it enabled.
 #
 # Settings: a key=value config file (--config <file>, default smarthqtomqtt.cfg), each also a --key value flag:
 #   mqtt-server=mqtt://localhost mqtt-client=smarthqtomqtt mqtt-topic=smarthq state-dir=/var/lib/smarthqtomqtt region=EU
-#   name.<SERIAL>=<name> (each appliance's topic name) debug=false
+#   name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
+#   double, and its upper drawer's values are there either way) debug=false
 # -----------------------------------------------------------------------------------------------------------------------------------------
 
 import asyncio
@@ -65,7 +67,7 @@ DRAWER = {
     "reminders": ("DISHWASHER_REMINDERS", "DISHWASHER_UPPER_REMINDERS"),
     "setting": ("DISHWASHER_USER_SETTING", "DISHWASHER_UPPER_USER_SETTING"),
 }
-COMMAND = {"lower": "DISHWASHER_REMOTE_START_COMMAND", "upper": "DISHWASHER_UPPER_REMOTE_START_COMMAND"}
+COMMAND = ("DISHWASHER_REMOTE_START_COMMAND", "DISHWASHER_UPPER_REMOTE_START_COMMAND")
 ACTIONS = {"start": ErdRemoteCommand.START_RESUME, "pause": ErdRemoteCommand.PAUSE, "cancel": ErdRemoteCommand.CANCEL}
 REQUEST_TIMEOUT = 30
 
@@ -106,6 +108,7 @@ TOPIC = config.get("mqtt-topic", "smarthq")
 STATE_DIR = Path(config.get("state-dir", "/var/lib/smarthqtomqtt"))
 REGION = config.get("region", "EU")
 NAMES = {k[len("name.") :].upper(): v for k, v in config.items() if k.startswith("name.")}
+SINGLE = {k[len("drawers.") :].upper() for k, v in config.items() if k.startswith("drawers.") and v.strip() == "1"}
 DEBUG = config.get("debug", "false") in ("true", "1")
 TOKEN_FILE = STATE_DIR / "token.json"
 USERNAME_FILE = STATE_DIR / "username"
@@ -181,10 +184,15 @@ def plain(value):
     return value
 
 
+# an appliance's drawers: (name, index into DRAWER's and COMMAND's codes)
+def layout(serial):
+    return (("drawer", 0),) if serial.upper() in SINGLE else (("lower", 0), ("upper", 1))
+
+
 def state_of(appliance, available):
     serial = str(erd(appliance, "SERIAL_NUMBER") or appliance.mac_addr)
     drawers = {}
-    for drawer, index in (("lower", 0), ("upper", 1)):
+    for drawer, index in layout(serial):
         values = {key: erd(appliance, codes[index]) for key, codes in DRAWER.items()}
         if all(v is None for v in values.values()):
             continue
@@ -228,7 +236,8 @@ def changes(before, after):
         was = before.get("drawers", {}).get(drawer, {})
         for field in ("door", "cycle", "remote", "reminders"):
             if was.get(field) != now_.get(field):
-                events.append({"type": field.rstrip("s"), "device": name, "drawer": drawer, field: now_.get(field), "was": was.get(field)})
+                where = {} if drawer == "drawer" else {"drawer": drawer}  # a single drawer: just the device
+                events.append({"type": field.rstrip("s"), "device": name, **where, field: now_.get(field), "was": was.get(field)})
     if before.get("error") != after["error"]:
         events.append({"type": "error", "device": name, "error": after["error"], "was": before.get("error")})
     if before.get("available") != after["available"]:
@@ -378,20 +387,24 @@ class Bridge:
             if mac is None:
                 raise ValueError(f"no appliance '{device}' (known: {', '.join(st['name'] for st in self.states.values())})")
             state = self.states[mac]
+            drawers = dict(layout(state["serial"]))
+            if drawer is None and len(drawers) == 1:
+                drawer = next(iter(drawers))
             if drawer not in state["drawers"]:
                 raise ValueError(f"drawer: one of {', '.join(state['drawers'])}")
             if not self.online:
                 raise ValueError("not connected to SmartHQ")
             if action == "start" and not state["drawers"][drawer]["remote"]:
-                raise ValueError(f"{state['name']} {drawer}: remote start isn't enabled on the drawer (its remote button, drawer closed)")
-            task = asyncio.create_task(self.appliances[mac].async_set_erd_value(getattr(ErdCode, COMMAND[drawer]), ACTIONS[action]))
+                raise ValueError(f"{state['name']}{'' if drawer == 'drawer' else ' ' + drawer}: remote start isn't enabled on the drawer (its remote button, drawer closed)")
+            task = asyncio.create_task(self.appliances[mac].async_set_erd_value(getattr(ErdCode, COMMAND[drawers[drawer]]), ACTIONS[action]))
             finished, _ = await asyncio.wait({task}, timeout=REQUEST_TIMEOUT)
             if not finished:
                 task.cancel()
                 raise TimeoutError(f"no answer from SmartHQ in {REQUEST_TIMEOUT}s")
             task.result()
-            log(f"request: {state['name']} {drawer}: {action} sent")
-            self.event({"type": "request", "ok": True, "device": state["name"], "drawer": drawer, "action": action})
+            log(f"request: {state['name']}{'' if drawer == 'drawer' else ' ' + drawer}: {action} sent")
+            where = {} if drawer == "drawer" else {"drawer": drawer}
+            self.event({"type": "request", "ok": True, "device": state["name"], **where, "action": action})
         except Exception as e:  # noqa: BLE001 - each refusal goes back as an event
             log(f"request: refused: {e}")
             self.event({"type": "request", "ok": False, "error": str(e), "request": request})
