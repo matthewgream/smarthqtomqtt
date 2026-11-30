@@ -15,6 +15,11 @@ The appliances come from SmartHQ through [gehomesdk](https://github.com/simbaja/
 the app uses: GE's public developer API (and GE's official integration, and the Node libraries on it) doesn't carry Fisher &
 Paykel appliances yet. A websocket keeps each appliance's values live: every change is pushed, nothing is polled.
 
+SmartHQ pushes only changes, so an idle appliance says nothing (the drawers can go days without a word). So every `refresh`
+seconds, on the clock (by default 00:00 and 12:00 UTC), each appliance's full state is asked of SmartHQ afresh and published
+when it comes, changed or not: its topic is then never more than 12 hours old while the appliance is there, and an absence
+means something.
+
 It logs in once (`make login`: the account's email and password, asked for and never stored, and the code SmartHQ emails if it
 asks for one); the refresh token it gets is kept in the state directory, root only, and replaced when SmartHQ rotates it.
 
@@ -98,6 +103,7 @@ A `key=value` config file (`--config <file>`, default `smarthqtomqtt.cfg`); each
 | `mqtt-topic` | `smarthq` | the topics' prefix |
 | `region` | `EU` | the SmartHQ account's region (`EU`, `US`) |
 | `state-dir` | `/var/lib/smarthqtomqtt` | the token (root only) |
+| `refresh` | `43200` | seconds between fresh reads, published changed or not (on the clock; min 60) |
 | `name.<SERIAL>` | the serial | an appliance's topic name |
 | `drawers.<SERIAL>` | `2` | `1`: a single drawer |
 | `debug` | `false` | log every event, and the SDK's own debug |

@@ -11,7 +11,7 @@
 #   <topic>/devices/<name>   retained, each appliance: {"serial","name","model","brand","type","available","error",
 #                            "drawers":{"lower":{"cycle","door","remaining","program","remote","reminders"},"upper":{...}},
 #                            "cycles","values":{...},"ts"}  (<name>: the configured name for its serial, else the serial;
-#                            a single drawer - drawers.<SERIAL>=1 - is "drawers":{"drawer":{...}})
+#                            a single drawer - drawers.<SERIAL>=1 - is "drawers":{"drawer":{...}}) - at start, on a change, each refresh
 #   <topic>/events           {"type":"door|cycle|remote|reminder|error|available","device","drawer",...,"was"} as they happen;
 #                            {"type":"request","ok",...} each request's outcome
 #   <topic>/status           retained: online (connected to SmartHQ) / offline
@@ -20,9 +20,12 @@
 # Remote start is the drawer's own: its remote button, pressed with the drawer closed, enables it ("remote":true) for the
 # program chosen on it; opening the drawer cancels that. A start is refused here unless the drawer has it enabled.
 #
+# SmartHQ pushes only changes, so an idle appliance says nothing: every refresh seconds, on the clock (UTC: 00:00 and 12:00), each
+# appliance's full state is asked of SmartHQ afresh, and published when it comes, changed or not.
+#
 # Settings: a key=value config file (--config <file>, default smarthqtomqtt.cfg), each also a --key value flag:
 #   mqtt-server=mqtt://localhost mqtt-client=smarthqtomqtt mqtt-topic=smarthq state-dir=/var/lib/smarthqtomqtt region=EU
-#   name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
+#   refresh=43200 name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
 #   double, and its upper drawer's values are there either way) debug=false
 # -----------------------------------------------------------------------------------------------------------------------------------------
 
@@ -47,6 +50,7 @@ from gehomesdk import (
     EVENT_APPLIANCE_INITIAL_UPDATE,
     EVENT_APPLIANCE_STATE_CHANGE,
     EVENT_APPLIANCE_UNAVAILABLE,
+    EVENT_APPLIANCE_UPDATE_RECEIVED,
     EVENT_CONNECTED,
     EVENT_DISCONNECTED,
     ErdCode,
@@ -107,6 +111,7 @@ MQTT_CLIENT = config.get("mqtt-client", "smarthqtomqtt")
 TOPIC = config.get("mqtt-topic", "smarthq")
 STATE_DIR = Path(config.get("state-dir", "/var/lib/smarthqtomqtt"))
 REGION = config.get("region", "EU")
+REFRESH = max(int(config.get("refresh", "43200")), 60)
 NAMES = {k[len("name.") :].upper(): v for k, v in config.items() if k.startswith("name.")}
 SINGLE = {k[len("drawers.") :].upper() for k, v in config.items() if k.startswith("drawers.") and v.strip() == "1"}
 DEBUG = config.get("debug", "false") in ("true", "1")
@@ -258,6 +263,7 @@ class Bridge:
         self.events = asyncio.Queue(maxsize=EVENTS_QUEUED)
         self.mqtt = None
         self.client = None  # the SmartHQ client while it runs
+        self.refreshing = set()  # macs whose full state was asked for: published when it comes, changed or not
         self.stopping = False
 
     async def publish(self, subtopic, payload, retain=False):
@@ -339,9 +345,34 @@ class Bridge:
         client.add_event_handler(EVENT_APPLIANCE_STATE_CHANGE, changed)
         client.add_event_handler(EVENT_APPLIANCE_AVAILABLE, lambda a: availability(a, True))
         client.add_event_handler(EVENT_APPLIANCE_UNAVAILABLE, lambda a: availability(a, False))
+
+        async def received(data):  # any update from SmartHQ, changed or not
+            appliance = data[0]
+            if appliance.mac_addr in self.refreshing:
+                self.refreshing.discard(appliance.mac_addr)
+                await self.update(appliance, force=True)
+
+        async def refresh():  # on the clock: each appliance's full state, afresh
+            while True:
+                await asyncio.sleep((int(time.time()) // REFRESH + 1) * REFRESH - time.time())
+                if not self.online:
+                    log("smarthq: refresh: not connected, skipped")
+                    continue
+                for mac, appliance in list(self.appliances.items()):
+                    self.refreshing.add(mac)
+                    try:
+                        await client.async_request_update(appliance)
+                    except Exception as e:  # noqa: BLE001 - the next one, then
+                        self.refreshing.discard(mac)
+                        log(f"smarthq: refresh: {self.states[mac]['name']}: {type(e).__name__}: {e}")
+
+        client.add_event_handler(EVENT_APPLIANCE_UPDATE_RECEIVED, received)
+        refresher = asyncio.create_task(refresh())
         try:
             await client.async_get_credentials_and_run(session)  # returns when disconnect() is asked for, or it gives up reconnecting
         finally:
+            refresher.cancel()
+            self.refreshing.clear()
             keep_token()
             self.client = None
 
@@ -441,7 +472,7 @@ class Bridge:
 
 
 async def main():
-    log(f"smarthqtomqtt: SmartHQ ({REGION}), to {MQTT_SERVER} {TOPIC}/#")
+    log(f"smarthqtomqtt: SmartHQ ({REGION}), to {MQTT_SERVER} {TOPIC}/#, refreshed every {REFRESH}s")
     bridge = Bridge()
     tasks = [asyncio.create_task(bridge.mqtt_forever()), asyncio.create_task(bridge.smarthq_forever())]
     stop = asyncio.Event()
