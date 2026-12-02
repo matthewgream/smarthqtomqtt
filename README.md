@@ -18,7 +18,8 @@ Paykel appliances yet. A websocket keeps each appliance's values live: every cha
 SmartHQ pushes only changes, so an idle appliance says nothing (the drawers can go days without a word). So every `refresh`
 seconds, on the clock (by default 00:00 and 12:00 UTC), each appliance's full state is asked of SmartHQ afresh and published
 when it comes, changed or not: its topic is then never more than 12 hours old while the appliance is there, and an absence
-means something.
+means something. `smarthq/status` is said again then too (its beat): said only at the connection, it would be gone from an
+archive's last few days while the bridge ran on.
 
 It logs in once (`make login`: the account's email and password, asked for and never stored, and the code SmartHQ emails if it
 asks for one); the refresh token it gets is kept in the state directory, root only, and replaced when SmartHQ rotates it.
@@ -34,7 +35,7 @@ Not affiliated with GE Appliances, Fisher & Paykel or Haier.
 |---|---|---|
 | `smarthq/devices/<name>` | yes | the appliance — see below |
 | `smarthq/events` | no | each change, and each request's outcome — see below |
-| `smarthq/status` | yes | `online` (connected to SmartHQ) or `offline` |
+| `smarthq/status` | yes | `online` (connected to SmartHQ) or `offline`; again each `refresh` |
 | `smarthq/request` | — | see below |
 
 `<name>` is the name configured for the appliance's serial number (`name.<SERIAL>=`), else the serial.

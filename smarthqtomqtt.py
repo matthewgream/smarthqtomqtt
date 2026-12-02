@@ -15,6 +15,7 @@
 #   <topic>/events           {"type":"door|cycle|remote|reminder|error|available","device","drawer",...,"was"} as they happen;
 #                            {"type":"request","ok",...} each request's outcome
 #   <topic>/status           retained: online (connected to SmartHQ) / offline
+#                            - and afresh each refresh, its beat: a status said once, at the connection, is gone from a few days' archive
 #   <topic>/request          {"device":<name|serial>,"drawer":"lower|upper","action":"start|pause|cancel"} ("drawer" only for a double)
 #
 # Remote start is the drawer's own: its remote button, pressed with the drawer closed, enables it ("remote":true) for the
@@ -357,7 +358,9 @@ class Bridge:
                 await asyncio.sleep((int(time.time()) // REFRESH + 1) * REFRESH - time.time())
                 if not self.online:
                     log("smarthq: refresh: not connected, skipped")
+                    await self.status(False)  # its beat, as it is
                     continue
+                await self.status(True)  # its beat: still connected, said again - so the archive's days have it too
                 for mac, appliance in list(self.appliances.items()):
                     self.refreshing.add(mac)
                     try:
