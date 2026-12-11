@@ -16,8 +16,8 @@ the app uses: GE's public developer API (and GE's official integration, and the 
 Paykel appliances yet. A websocket keeps each appliance's values live: every change is pushed, nothing is polled.
 
 SmartHQ pushes only changes, so an idle appliance says nothing (the drawers can go days without a word). So every `refresh`
-seconds, on the clock (by default 00:00 and 12:00 UTC), each appliance's full state is asked of SmartHQ afresh and published
-when it comes, changed or not: its topic is then never more than 12 hours old while the appliance is there, and an absence
+seconds, on the clock (by default 00:00, 06:00, 12:00 and 18:00 UTC), each appliance's full state is asked of SmartHQ afresh and published
+when it comes, changed or not: its topic is then never more than 6 hours old while the appliance is there, and an absence
 means something. `smarthq/status` is said again then too (its beat): said only at the connection, it would be gone from an
 archive's last few days while the bridge ran on.
 
@@ -104,7 +104,7 @@ A `key=value` config file (`--config <file>`, default `smarthqtomqtt.cfg`); each
 | `mqtt-topic` | `smarthq` | the topics' prefix |
 | `region` | `EU` | the SmartHQ account's region (`EU`, `US`) |
 | `state-dir` | `/var/lib/smarthqtomqtt` | the token (root only) |
-| `refresh` | `43200` | seconds between fresh reads, published changed or not (on the clock; min 60) |
+| `refresh` | `21600` | seconds between fresh reads, published changed or not (on the clock; min 60) |
 | `name.<SERIAL>` | the serial | an appliance's topic name |
 | `drawers.<SERIAL>` | `2` | `1`: a single drawer |
 | `debug` | `false` | log every event, and the SDK's own debug |

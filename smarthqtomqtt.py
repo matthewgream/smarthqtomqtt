@@ -21,12 +21,12 @@
 # Remote start is the drawer's own: its remote button, pressed with the drawer closed, enables it ("remote":true) for the
 # program chosen on it; opening the drawer cancels that. A start is refused here unless the drawer has it enabled.
 #
-# SmartHQ pushes only changes, so an idle appliance says nothing: every refresh seconds, on the clock (UTC: 00:00 and 12:00), each
+# SmartHQ pushes only changes, so an idle appliance says nothing: every refresh seconds, on the clock (UTC: 00:00, 06:00, 12:00, 18:00), each
 # appliance's full state is asked of SmartHQ afresh, and published when it comes, changed or not.
 #
 # Settings: a key=value config file (--config <file>, default smarthqtomqtt.cfg), each also a --key value flag:
 #   mqtt-server=mqtt://localhost mqtt-client=smarthqtomqtt mqtt-topic=smarthq state-dir=/var/lib/smarthqtomqtt region=EU
-#   refresh=43200 name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
+#   refresh=21600 name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
 #   double, and its upper drawer's values are there either way) debug=false
 # -----------------------------------------------------------------------------------------------------------------------------------------
 
@@ -112,7 +112,7 @@ MQTT_CLIENT = config.get("mqtt-client", "smarthqtomqtt")
 TOPIC = config.get("mqtt-topic", "smarthq")
 STATE_DIR = Path(config.get("state-dir", "/var/lib/smarthqtomqtt"))
 REGION = config.get("region", "EU")
-REFRESH = max(int(config.get("refresh", "43200")), 60)
+REFRESH = max(int(config.get("refresh", "21600")), 60)
 NAMES = {k[len("name.") :].upper(): v for k, v in config.items() if k.startswith("name.")}
 SINGLE = {k[len("drawers.") :].upper() for k, v in config.items() if k.startswith("drawers.") and v.strip() == "1"}
 DEBUG = config.get("debug", "false") in ("true", "1")
