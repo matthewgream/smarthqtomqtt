@@ -26,7 +26,7 @@
 #
 # Settings: a key=value config file (--config <file>, default smarthqtomqtt.cfg), each also a --key value flag:
 #   mqtt-server=mqtt://localhost mqtt-client=smarthqtomqtt mqtt-topic=smarthq state-dir=/var/lib/smarthqtomqtt region=EU
-#   refresh=21600 name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
+#   refresh=21600 program.<n>=<name> (a Fisher & Paykel program's name, by its number: below) name.<SERIAL>=<name> (each appliance's topic name) drawers.<SERIAL>=1 (a single drawer: SmartHQ calls every DishDrawer a
 #   double, and its upper drawer's values are there either way) debug=false
 # -----------------------------------------------------------------------------------------------------------------------------------------
 
@@ -115,6 +115,9 @@ REGION = config.get("region", "EU")
 REFRESH = max(int(config.get("refresh", "21600")), 60)
 NAMES = {k[len("name.") :].upper(): v for k, v in config.items() if k.startswith("name.")}
 SINGLE = {k[len("drawers.") :].upper() for k, v in config.items() if k.startswith("drawers.") and v.strip() == "1"}
+# A Fisher & Paykel drawer's program, by its number: not GE's, whose names the library gives them (its ECO is 5, RINSE 6; a drawer
+# in the app's Eco says 6, 2026-12-24). Those known, and any more from the config (program.<n>=<name>); else "program <n>".
+FP_PROGRAMS = {6: "eco"} | {int(k[len("program.") :]): v for k, v in config.items() if k.startswith("program.") and k[len("program.") :].isdigit()}
 DEBUG = config.get("debug", "false") in ("true", "1")
 TOKEN_FILE = STATE_DIR / "token.json"
 USERNAME_FILE = STATE_DIR / "username"
@@ -195,8 +198,19 @@ def layout(serial):
     return (("drawer", 0),) if serial.upper() in SINGLE else (("lower", 0), ("upper", 1))
 
 
+# the program chosen on a drawer: its name - a Fisher & Paykel's by its number (FP_PROGRAMS), another's as the library has it
+def program_of(setting, brand):
+    mode = None if setting is None else getattr(setting, "cycle_mode", None)
+    if mode is None:
+        return None
+    if brand == "fisher_paykel" and isinstance(getattr(mode, "value", None), int):
+        return FP_PROGRAMS.get(mode.value, f"program {mode.value}")
+    return plain(mode)
+
+
 def state_of(appliance, available):
     serial = str(erd(appliance, "SERIAL_NUMBER") or appliance.mac_addr)
+    brand = plain(erd(appliance, "BRAND"))
     drawers = {}
     for drawer, index in layout(serial):
         values = {key: erd(appliance, codes[index]) for key, codes in DRAWER.items()}
@@ -207,7 +221,7 @@ def state_of(appliance, available):
             "cycle": plain(values["cycle"]),
             "door": plain(values["door"]),
             "remaining": plain(values["remaining"]),
-            "program": None if setting is None else plain(getattr(setting, "cycle_mode", None)),
+            "program": program_of(setting, brand),
             "remote": None if setting is None else plain(getattr(setting, "wifi_enabled", None)) == "enable",
             "reminders": None if reminders is None else {"rinse_aid": bool(getattr(reminders, "add_rinse_aid", False)),
                                                           "clean_filter": bool(getattr(reminders, "clean_filter", False)),
@@ -225,7 +239,7 @@ def state_of(appliance, available):
         "serial": serial,
         "name": NAMES.get(serial.upper(), serial),
         "model": plain(erd(appliance, "MODEL_NUMBER")),
-        "brand": plain(erd(appliance, "BRAND")),
+        "brand": brand,
         "type": plain(appliance.appliance_type),
         "available": available,
         "error": None if error is None else {"active": bool(getattr(error, "active", False)), "id": getattr(error, "id", None)},
