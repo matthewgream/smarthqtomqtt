@@ -52,11 +52,11 @@ configured as one (`drawers.<SERIAL>=1`), and then it's `"drawers":{"drawer":{â€
 ```
 
 `cycle`: `na` (none), `pre_wash`, `sensing`, `main_wash`, `drying`, `sanitizing`, `rinsing`, `pause`. `remaining` is minutes.
-`program` is the one chosen on the drawer. A Fisher & Paykel drawer numbers its programs its own way, not GE's, whose names
-the SmartHQ library gives them all (its `ECO` is 5 and `RINSE` 6, but a drawer in the app's Eco says 6): so a Fisher & Paykel's is
-named here by its number - `eco` (6), the only one seen so far (2026-12-24) - and one not yet known is `program <n>`; name it in the
-config, `program.<n>=<name>`, once the app has shown what it is. Another brand's is as the library names it (`auto`, `eco`,
-`intense`, `delicate`, ...). `cycles` is the count completed.
+`program` is the one chosen on the drawer. A Fisher & Paykel drawer keeps it in 4 bits of its user setting (bits 1-4), where the
+SmartHQ library reads GE's 3 (1-3) and names them as GE's - its "intense" was heavy or fast, its "rinse" eco, its "auto" delicate. So a
+Fisher & Paykel's is read here from the raw value, each chosen at a drawer (DDS192EU, 2026-12-24; its order on the drawer, cycling):
+heavy (1), medium (2), eco (6), fast (9), delicate (8), rinse (7). One not known is `program <n>`: name it in the config,
+`program.<n>=<name>`. Another brand's is as the library names it (`auto`, `eco`, `intense`, `delicate`, ...). `cycles` is the count completed.
 
 Events â€” with `"drawer"` (`lower`, `upper`) for a double's:
 
@@ -110,7 +110,7 @@ A `key=value` config file (`--config <file>`, default `smarthqtomqtt.cfg`); each
 | `state-dir` | `/var/lib/smarthqtomqtt` | the token (root only) |
 | `refresh` | `21600` | seconds between fresh reads, published changed or not (on the clock; min 60) |
 | `name.<SERIAL>` | the serial | an appliance's topic name |
-| `program.<n>` | `program.6=eco` | a Fisher & Paykel program's name, by its number (as `program <n>` shows an unknown one) |
+| `program.<n>` | the six above | a Fisher & Paykel program's name, by its number (as `program <n>` shows an unknown one) |
 | `drawers.<SERIAL>` | `2` | `1`: a single drawer |
 | `debug` | `false` | log every event, and the SDK's own debug |
 

@@ -115,9 +115,12 @@ REGION = config.get("region", "EU")
 REFRESH = max(int(config.get("refresh", "21600")), 60)
 NAMES = {k[len("name.") :].upper(): v for k, v in config.items() if k.startswith("name.")}
 SINGLE = {k[len("drawers.") :].upper() for k, v in config.items() if k.startswith("drawers.") and v.strip() == "1"}
-# A Fisher & Paykel drawer's program, by its number: not GE's, whose names the library gives them (its ECO is 5, RINSE 6; a drawer
-# in the app's Eco says 6, 2026-12-24). Those known, and any more from the config (program.<n>=<name>); else "program <n>".
-FP_PROGRAMS = {6: "eco"} | {int(k[len("program.") :]): v for k, v in config.items() if k.startswith("program.") and k[len("program.") :].isdigit()}
+# A Fisher & Paykel drawer's program, by its number: 4 bits of its user setting (bits 1-4), where the library reads GE's 3 (1-3) and
+# names them as GE's - so its "intense" was heavy or fast, its "rinse" eco. Each chosen at a drawer and read here, 2026-12-24 (DDS192EU:
+# its six); more from the config (program.<n>=<name>); else "program <n>".
+FP_PROGRAMS = {1: "heavy", 2: "medium", 6: "eco", 7: "rinse", 8: "delicate", 9: "fast"} | {
+    int(k[len("program.") :]): v for k, v in config.items() if k.startswith("program.") and k[len("program.") :].isdigit()
+}
 DEBUG = config.get("debug", "false") in ("true", "1")
 TOKEN_FILE = STATE_DIR / "token.json"
 USERNAME_FILE = STATE_DIR / "username"
@@ -198,13 +201,18 @@ def layout(serial):
     return (("drawer", 0),) if serial.upper() in SINGLE else (("lower", 0), ("upper", 1))
 
 
-# the program chosen on a drawer: its name - a Fisher & Paykel's by its number (FP_PROGRAMS), another's as the library has it
+# the program chosen on a drawer: its name - a Fisher & Paykel's by its own 4 bits of the setting's raw value (FP_PROGRAMS),
+# another's as the library has it
 def program_of(setting, brand):
     mode = None if setting is None else getattr(setting, "cycle_mode", None)
     if mode is None:
         return None
-    if brand == "fisher_paykel" and isinstance(getattr(mode, "value", None), int):
-        return FP_PROGRAMS.get(mode.value, f"program {mode.value}")
+    if brand == "fisher_paykel":
+        try:
+            number = (int(str(getattr(setting, "raw_value", "")), 16) & 0x1E) >> 1
+        except ValueError:
+            return plain(mode)
+        return FP_PROGRAMS.get(number, f"program {number}")
     return plain(mode)
 
 
