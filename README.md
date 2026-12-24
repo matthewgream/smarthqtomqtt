@@ -46,7 +46,7 @@ configured as one (`drawers.<SERIAL>=1`), and then it's `"drawers":{"drawer":{â€
 ```
 {"serial":"ABC123456","name":"dishdrawer-1","model":"DDS192EU","brand":"fisher_paykel","type":"dual_dish_washer",
  "available":true,"error":{"active":false,"id":0},"cycles":256,
- "drawers":{"drawer":{"cycle":"na","door":"open","remaining":24,"program":"eco","remote":false,
+ "drawers":{"drawer":{"cycle":"na","door":"open","remaining":24,"program":"eco","options":[],"remote":false,
                       "reminders":{"rinse_aid":true,"clean_filter":false,"sanitized":false}}},
  "values":{...every value as SmartHQ reports it...},"ts":â€¦}
 ```
@@ -56,7 +56,11 @@ configured as one (`drawers.<SERIAL>=1`), and then it's `"drawers":{"drawer":{â€
 SmartHQ library reads GE's 3 (1-3) and names them as GE's - its "intense" was heavy or fast, its "rinse" eco, its "auto" delicate. So a
 Fisher & Paykel's is read here from the raw value, each chosen at a drawer (DDS192EU, 2026-12-24; its order on the drawer, cycling):
 heavy (1), medium (2), eco (6), fast (9), delicate (8), rinse (7). One not known is `program <n>`: name it in the config,
-`program.<n>=<name>`. Another brand's is as the library names it (`auto`, `eco`, `intense`, `delicate`, ...). `cycles` is the count completed.
+`program.<n>=<name>`. Another brand's is as the library names it (`auto`, `eco`, `intense`, `delicate`, ...).
+`options` are those chosen with it - a Fisher & Paykel's `quick`, `sanitise`, `extra_dry` (not each in every program: heavy and medium take
+all three, delicate extra dry and quick, fast extra dry, eco and rinse none) - bit flags in a value the library doesn't name (0x3086: quick 0x02, sanitise 0x04, extra dry 0x40, read at a drawer 2026-12-24);
+one not known is `option 0x08`; `[]` none; null for an upper drawer (its flags not known yet) or another brand. With the drawer idle,
+`remaining` is how long its program and options will take. `cycles` is the count completed.
 
 Events â€” with `"drawer"` (`lower`, `upper`) for a double's:
 

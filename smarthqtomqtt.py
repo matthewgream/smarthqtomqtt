@@ -9,7 +9,7 @@
 # SmartHQ asks for one); the refresh token it gets is kept in the token file (root only), the password never.
 #
 #   <topic>/devices/<name>   retained, each appliance: {"serial","name","model","brand","type","available","error",
-#                            "drawers":{"lower":{"cycle","door","remaining","program","remote","reminders"},"upper":{...}},
+#                            "drawers":{"lower":{"cycle","door","remaining","program","options","remote","reminders"},"upper":{...}},
 #                            "cycles","values":{...},"ts"}  (<name>: the configured name for its serial, else the serial;
 #                            a single drawer - drawers.<SERIAL>=1 - is "drawers":{"drawer":{...}}) - at start, on a change, each refresh
 #   <topic>/events           {"type":"door|cycle|remote|reminder|error|available","device","drawer",...,"was"} as they happen;
@@ -73,6 +73,10 @@ DRAWER = {
     "setting": ("DISHWASHER_USER_SETTING", "DISHWASHER_UPPER_USER_SETTING"),
 }
 COMMAND = ("DISHWASHER_REMOTE_START_COMMAND", "DISHWASHER_UPPER_REMOTE_START_COMMAND")
+# A Fisher & Paykel drawer's options, chosen with its program (not each in every one: heavy and medium take all three, delicate extra
+# dry and quick, fast extra dry, eco and rinse none): bit flags in an ERD the library doesn't name, 0x3086 - each chosen at a drawer and read, 2026-12-24 (DDS192EU, its single drawer; an upper's not known)
+FP_OPTIONS_CODE = ("DISHWASHER_UNKNOWN_3086", None)
+FP_OPTIONS = {0x02: "quick", 0x04: "sanitise", 0x40: "extra_dry"}
 ACTIONS = {"start": ErdRemoteCommand.START_RESUME, "pause": ErdRemoteCommand.PAUSE, "cancel": ErdRemoteCommand.CANCEL}
 REQUEST_TIMEOUT = 30
 
@@ -216,6 +220,19 @@ def program_of(setting, brand):
     return plain(mode)
 
 
+# the options chosen on a drawer: a Fisher & Paykel's, by its flags (FP_OPTIONS; one not known "option 0x08"), [] none; else None
+def options_of(value, brand):
+    if brand != "fisher_paykel" or value is None:
+        return None
+    if isinstance(value, (bytes, bytearray)):
+        bits = int.from_bytes(value, "big")
+    elif isinstance(value, int):
+        bits = value
+    else:
+        return None
+    return [FP_OPTIONS.get(1 << b, f"option {1 << b:#04x}") for b in range(bits.bit_length()) if bits >> b & 1]
+
+
 def state_of(appliance, available):
     serial = str(erd(appliance, "SERIAL_NUMBER") or appliance.mac_addr)
     brand = plain(erd(appliance, "BRAND"))
@@ -230,6 +247,7 @@ def state_of(appliance, available):
             "door": plain(values["door"]),
             "remaining": plain(values["remaining"]),
             "program": program_of(setting, brand),
+            "options": options_of(erd(appliance, FP_OPTIONS_CODE[index]) if FP_OPTIONS_CODE[index] else None, brand),
             "remote": None if setting is None else plain(getattr(setting, "wifi_enabled", None)) == "enable",
             "reminders": None if reminders is None else {"rinse_aid": bool(getattr(reminders, "add_rinse_aid", False)),
                                                           "clean_filter": bool(getattr(reminders, "clean_filter", False)),
