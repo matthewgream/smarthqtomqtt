@@ -41,7 +41,7 @@ install_systemd_service: $(TARGET).service
 	$(call install_systemd_service,$(TARGET),$(TARGET))
 install_default: $(CFG_SRC)
 	@echo "installing config from $(CFG_SRC)"
-	install -m 644 $(CFG_SRC) $(DEFAULT_DIR)/$(TARGET)
+	install -m 600 $(CFG_SRC) $(DEFAULT_DIR)/$(TARGET)
 install: $(VENV) install_default install_systemd_service
 restart:
 	systemctl restart $(TARGET)
